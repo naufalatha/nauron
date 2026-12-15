@@ -1,5 +1,7 @@
 # nauron
 
+**English** | [Bahasa Indonesia](README.id.md)
+
 A Go toolkit for backend microservices. It gives every service the same foundation: HTTP setup, one JSON response format, logging, tracing, config, and ready clients for Postgres, Redis, Elasticsearch and RabbitMQ.
 
 nauron is a toolkit, not a framework. Use only the modules you need and keep your own project layout.
