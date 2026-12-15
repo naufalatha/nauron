@@ -24,6 +24,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/naufalatha/nauron/core/header"
+	"github.com/naufalatha/nauron/core/health"
 	"github.com/naufalatha/nauron/core/requestctx"
 	"github.com/naufalatha/nauron/core/response"
 	"github.com/naufalatha/nauron/internal/httpcore"
@@ -31,6 +32,7 @@ import (
 
 type config struct {
 	route func(*http.Request) string
+	probe *health.Probe
 }
 
 // Option configures Middleware and Tracing.
@@ -40,6 +42,10 @@ type Option func(*config)
 // The default reads http.Request.Pattern, set by http.ServeMux. For chi pass
 // func(r *http.Request) string { return chi.RouteContext(r.Context()).RoutePattern() }.
 func WithRoute(fn func(*http.Request) string) Option { return func(c *config) { c.route = fn } }
+
+// WithReadiness serves GET /ready from probe: 200 while its checks pass, 503 once they fail
+// or shutdown has started. Pass it to Middleware.
+func WithReadiness(probe *health.Probe) Option { return func(c *config) { c.probe = probe } }
 
 func newConfig(opts []Option) config {
 	c := config{route: func(r *http.Request) string {
@@ -56,7 +62,7 @@ func newConfig(opts []Option) config {
 }
 
 // Middleware is the standard chain, in order: RequestID, Tracing, Context, Logger, Recover.
-// It also answers GET /health itself.
+// It also answers GET /health itself, and GET /ready when given WithReadiness.
 func Middleware(log *slog.Logger, opts ...Option) func(http.Handler) http.Handler {
 	cfg := newConfig(opts)
 	chain := []func(http.Handler) http.Handler{RequestID(), Tracing(opts...), Context(), Logger(log), Recover(), inner(cfg)}
@@ -68,13 +74,19 @@ func Middleware(log *slog.Logger, opts ...Option) func(http.Handler) http.Handle
 	}
 }
 
-// inner sits right above the router: it serves /health and records the matched route
+// inner sits right above the router: it serves the probes and records the matched route
 // from the request the router saw (http.ServeMux sets Pattern on that request only).
 func inner(cfg config) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet && r.URL.Path == httpcore.HealthPath {
 				OK(w, r, map[string]string{"status": "ok"})
+				return
+			}
+			if cfg.probe != nil && r.Method == http.MethodGet && r.URL.Path == health.ReadyPath {
+				status, body := cfg.probe.Ready(r.Context())
+				body.RequestID = requestctx.From(r.Context()).RequestID
+				writeJSON(w, status, body)
 				return
 			}
 			sw := wrap(w)
@@ -101,7 +113,7 @@ func Tracing(opts ...Option) func(http.Handler) http.Handler {
 	cfg := newConfig(opts)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == httpcore.HealthPath {
+			if httpcore.IsProbe(r.URL.Path) {
 				next.ServeHTTP(w, r) // probes would flood the trace backend
 				return
 			}
@@ -130,14 +142,14 @@ func Context() func(http.Handler) http.Handler {
 	}
 }
 
-// Logger writes one JSON access log line per request (not /health).
+// Logger writes one JSON access log line per request (not the probes).
 func Logger(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			sw := wrap(w)
 			next.ServeHTTP(sw, r)
-			if r.URL.Path == httpcore.HealthPath {
+			if httpcore.IsProbe(r.URL.Path) {
 				return
 			}
 			ip, _, err := net.SplitHostPort(r.RemoteAddr)

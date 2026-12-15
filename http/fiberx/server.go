@@ -15,7 +15,10 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/naufalatha/nauron/core/header"
+	"github.com/naufalatha/nauron/core/health"
 	"github.com/naufalatha/nauron/http/fiberx/middleware"
 	"github.com/naufalatha/nauron/internal/httpcore"
 )
@@ -33,6 +36,7 @@ type settings struct {
 	name       string
 	log        *slog.Logger
 	decorators []Handler
+	probe      *health.Probe
 }
 
 // Option configures New.
@@ -45,14 +49,19 @@ func WithName(name string) Option { return func(s *settings) { s.name = name } }
 // from logger.New: it adds request_id and trace_id from the request context.
 func WithLogger(log *slog.Logger) Option { return func(s *settings) { s.log = log } }
 
+// WithReadiness serves GET /ready from probe: 200 while its checks pass, 503 once they fail
+// or shutdown has started.
+func WithReadiness(probe *health.Probe) Option { return func(s *settings) { s.probe = probe } }
+
 // WithGlobalDecorator adds decorators that run for every request, after the defaults.
 func WithGlobalDecorator(decs ...Handler) Option {
 	return func(s *settings) { s.decorators = append(s.decorators, decs...) }
 }
 
 // New returns a server whose every request gets, in order: X-Request-ID, an OpenTelemetry
-// span, request values in c.UserContext() (requestctx), a JSON access log, panic
-// recovery, and the response envelope for errors. GET /health is always there.
+// span, request values in c.Context() (requestctx), a JSON access log, panic
+// recovery, and the response envelope for errors. GET /health is always there, GET /ready
+// with WithReadiness.
 func New(opts ...Option) *Server {
 	cfg := settings{name: "service", log: slog.Default()}
 	for _, opt := range opts {
@@ -60,27 +69,33 @@ func New(opts ...Option) *Server {
 	}
 	log := cfg.log
 	app := fiber.New(fiber.Config{
-		AppName:               cfg.name,
-		DisableStartupMessage: true,
+		AppName: cfg.name,
 		// shortcut: fixed limits; add an option when a service needs long uploads/streams
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 30 * time.Second,
 		IdleTimeout:  60 * time.Second,
-		ErrorHandler: func(c *fiber.Ctx, err error) error {
+		ErrorHandler: func(c fiber.Ctx, err error) error {
 			return fail(c, log, err)
 		},
 	})
 	s := &Server{RouteGroup: &RouteGroup{router: app}, app: app}
 	s.Use(middleware.RequestID(), middleware.Tracing(), middleware.Context(), middleware.Logger(log), middleware.Recover())
 	s.Use(cfg.decorators...)
-	app.Get(httpcore.HealthPath, func(c *fiber.Ctx) error { return OK(c, fiber.Map{"status": "ok"}) })
+	app.Get(httpcore.HealthPath, func(c fiber.Ctx) error { return OK(c, fiber.Map{"status": "ok"}) })
+	if p := cfg.probe; p != nil {
+		app.Get(health.ReadyPath, func(c fiber.Ctx) error {
+			status, body := p.Ready(c.Context())
+			body.RequestID = c.GetRespHeader(header.XRequestID)
+			return c.Status(status).JSON(body)
+		})
+	}
 	return s
 }
 
 // Use adds global decorators: they run for every request, unmatched routes (404) included.
 // Call it before registering routes; Fiber runs handlers in registration order.
 func (s *Server) Use(decs ...Handler) {
-	next := func(c *fiber.Ctx) error { return c.Next() }
+	next := func(c fiber.Ctx) error { return c.Next() }
 	for _, d := range decs {
 		s.app.Use(d(next))
 	}
@@ -110,14 +125,14 @@ func (g *RouteGroup) Handle(method, path string, h fiber.Handler, decs ...Handle
 	for i := len(all) - 1; i >= 0; i-- {
 		h = all[i](h)
 	}
-	return g.router.Add(method, path, h)
+	return g.router.Add([]string{method}, path, h)
 }
 
 // Run serves on addr until ctx is done, then shuts down gracefully (10s) and runs
 // closers in order (close MQ, Redis, DB... here). Returns listen/close errors joined.
 func (s *Server) Run(ctx context.Context, addr string, closers ...func() error) error {
 	listenErr := make(chan error, 1)
-	go func() { listenErr <- s.app.Listen(addr) }()
+	go func() { listenErr <- s.app.Listen(addr, fiber.ListenConfig{DisableStartupMessage: true}) }()
 	slog.Info("server started", "addr", addr)
 
 	var errs []error

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
@@ -38,11 +38,11 @@ func TestTracingAndContext(t *testing.T) {
 
 	srv := newServer(io.Discard)
 	var got requestctx.Values
-	srv.Handle(fiber.MethodGet, "/users/:id", func(c *fiber.Ctx) error {
-		got = requestctx.From(c.UserContext())
+	srv.Handle(fiber.MethodGet, "/users/:id", func(c fiber.Ctx) error {
+		got = requestctx.From(c.Context())
 		return c.SendString("ok")
 	})
-	srv.Handle(fiber.MethodGet, "/boom", func(c *fiber.Ctx) error { return errors.New("db down") })
+	srv.Handle(fiber.MethodGet, "/boom", func(c fiber.Ctx) error { return errors.New("db down") })
 	app := srv.App()
 
 	req := httptest.NewRequest("GET", "/users/42", nil)
@@ -90,7 +90,7 @@ func TestTracingAndContext(t *testing.T) {
 
 func TestRequestID(t *testing.T) {
 	srv := newServer(io.Discard)
-	srv.Handle(fiber.MethodGet, "/", func(c *fiber.Ctx) error { return c.SendString(requestctx.From(c.UserContext()).RequestID) })
+	srv.Handle(fiber.MethodGet, "/", func(c fiber.Ctx) error { return c.SendString(requestctx.From(c.Context()).RequestID) })
 
 	for in, keep := range map[string]bool{"": false, "abc": true, strings.Repeat("x", 129): false} {
 		req := httptest.NewRequest("GET", "/", nil)
@@ -126,7 +126,7 @@ func TestAccessLogAndNotFound(t *testing.T) {
 
 func TestAuthUser(t *testing.T) {
 	srv := newServer(io.Discard)
-	srv.Handle(fiber.MethodGet, "/me", func(c *fiber.Ctx) error { return c.SendString("me") }, middleware.AuthUser())
+	srv.Handle(fiber.MethodGet, "/me", func(c fiber.Ctx) error { return c.SendString("me") }, middleware.AuthUser())
 
 	resp, _ := srv.App().Test(httptest.NewRequest("GET", "/me", nil))
 	if resp.StatusCode != 401 {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/naufalatha/nauron/core/response"
 )
@@ -20,7 +20,7 @@ func TestBind(t *testing.T) {
 	}
 	srv := New(WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
 	app := srv.App()
-	app.Post("/", func(c *fiber.Ctx) error {
+	app.Post("/", func(c fiber.Ctx) error {
 		var r req
 		if err := Bind(c, &r); err != nil {
 			return err

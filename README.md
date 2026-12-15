@@ -12,13 +12,14 @@ nauron is a toolkit, not a framework. Pick the modules you need and keep your ow
   - Each request gets one JSON access log line.
   - Panics are recovered.
   - `GET /health` is served, and 404/405 answer with the envelope.
-  - Request bodies are bound and validated.
+  - `GET /ready` checks the service's dependencies and fails as soon as shutdown starts (fiberx, httpx, or a worker's probe port).
+  - JSON request bodies are bound and validated; a 400 lists the failed fields.
 - **One JSON response envelope** with typed errors. Internal errors are never sent to clients.
 - **Request context:** `X-Request-ID`, `X-User-ID` and `Accept-Language` are read once by middleware. Services read them from `context.Context` and never touch HTTP headers.
 - **Structured logging:** JSON `slog` that adds `request_id`, `trace_id` and `span_id` to every `*Context` call.
 - **Tracing:** OpenTelemetry over OTLP/HTTP.
   - HTTP requests, SQL queries, Redis commands, Elasticsearch requests and RabbitMQ messages get spans.
-  - A trace continues from publisher to consumer.
+  - A trace continues from publisher to consumer, and to the services you call over HTTP (`core/httpclient`).
   - With no endpoint configured, the service records no spans but still passes an incoming `traceparent` on to the messages it publishes.
 - **No query values in telemetry.** SQL parameters, Redis arguments and Elasticsearch bodies never reach spans or logs.
 - **Postgres** ([GORM](https://gorm.io)), **Redis** ([go-redis v9](https://github.com/redis/go-redis)), **Elasticsearch v8** (typed client): each is checked with a ping at startup.
@@ -33,10 +34,10 @@ Each module has its own `go.mod`, so you only pull in the dependencies of the mo
 
 | Module | Import path | What it gives you |
 |---|---|---|
-| core | `github.com/naufalatha/nauron` | `core/config`, `core/header`, `core/requestctx`, `core/response`, `core/validate`, `core/logger`, `core/tracer`, `core/tracer/otel`, `core/server` (`Run` for net/http) |
+| core | `github.com/naufalatha/nauron` | `core/config`, `core/header`, `core/requestctx`, `core/response`, `core/validate`, `core/logger`, `core/tracer/otel`, `core/health`, `core/httpclient`, `core/server` (`Run` for net/http) |
 | fiberx | `github.com/naufalatha/nauron/http/fiberx` | Fiber server with decorators, middleware, writers, `Bind`, graceful `Run` |
 | httpx | `github.com/naufalatha/nauron/http/httpx` | net/http and chi middleware, writers, `Bind`, 404/405 handlers |
-| ginx | `github.com/naufalatha/nauron/http/ginx` | gin middleware, `Setup`, writers, `Bind` |
+| ginx | `github.com/naufalatha/nauron/http/ginx` | gin middleware, `Setup`, writers, `Bind`. Maintenance only: fixes, no new features |
 | gormx | `github.com/naufalatha/nauron/database/gormx` | GORM on Postgres, with query spans |
 | redisx | `github.com/naufalatha/nauron/database/redisx` | Redis client, with command spans |
 | elasticx | `github.com/naufalatha/nauron/database/elasticx` | Typed Elasticsearch v8 client, with request spans |
@@ -44,7 +45,7 @@ Each module has its own `go.mod`, so you only pull in the dependencies of the mo
 
 ```
 nauron/
-├── core/         config, header, requestctx, response, validate, logger, tracer, server (the core module)
+├── core/         config, header, requestctx, response, validate, logger, tracer/otel, health, httpclient, server (the core module)
 ├── http/         fiberx, httpx, ginx        (one module each)
 ├── database/     gormx, redisx, elasticx    (one module each)
 ├── messaging/    rabbitx                    (one module)
@@ -65,6 +66,13 @@ go get github.com/naufalatha/nauron@latest github.com/naufalatha/nauron/http/fib
 ```
 
 Add the other modules the same way (`.../http/httpx`, `.../database/gormx`, …).
+
+Upgrading from v0.7: v0.8.0 has breaking changes.
+
+- **fiberx is on Fiber v3** (Fiber v2 is deprecated upstream). Handlers take `fiber.Ctx` (an interface) instead of `*fiber.Ctx`, and `c.UserContext()` becomes `c.Context()`. See the [Fiber v3 migration guide](https://docs.gofiber.io/whats_new) for the rest of the Fiber API.
+- **`fiberx.Bind` accepts JSON only**, like httpx and ginx. Form and XML bodies are now a 400.
+- **`core/tracer` is gone.** The options moved to `core/tracer/otel` (`tracer.WithEndpoint` → `otel.WithEndpoint`, …), and `otel.NewTracer` returns OpenTelemetry's own `trace.Tracer`.
+- **ginx is in maintenance mode.** It gets fixes, but not new features such as `/ready`.
 
 Upgrading from v0.6: v0.7.0 groups the repo into folders, so import paths change (package names do not):
 
@@ -90,7 +98,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"github.com/naufalatha/nauron/core/config"
 	"github.com/naufalatha/nauron/http/fiberx"
 	"github.com/naufalatha/nauron/core/logger"
@@ -104,7 +112,7 @@ func main() {
 
 	srv := fiberx.New(fiberx.WithName("hello"), fiberx.WithLogger(log))
 	api := srv.Group("/api/v1")
-	api.Handle(fiber.MethodGet, "/ping", func(c *fiber.Ctx) error {
+	api.Handle(fiber.MethodGet, "/ping", func(c fiber.Ctx) error {
 		return fiberx.OK(c, fiber.Map{"pong": true})
 	})
 
@@ -182,6 +190,13 @@ Every endpoint answers with the same envelope:
 ```json
 { "success": true,  "code": "OK",        "message": "success",        "data": {}, "meta": {"page": 1, "per_page": 20, "total": 95}, "request_id": "..." }
 { "success": false, "code": "NOT_FOUND", "message": "user not found", "request_id": "..." }
+```
+
+A failed validation also lists the fields, so a client can mark them on its form:
+
+```json
+{ "success": false, "code": "BAD_REQUEST", "message": "email: email; name: max=100", "request_id": "...",
+  "errors": [{"field": "email", "rule": "email"}, {"field": "name", "rule": "max", "param": "100"}] }
 ```
 
 Services return `*response.Error` values. The adapter writes the envelope:
@@ -264,6 +279,26 @@ return server.Run(ctx, &http.Server{Addr: ":8080", Handler: e, ReadHeaderTimeout
 
 `ginx.Bind` validates `validate` tags, the same as the other adapters, not gin's `binding` tags.
 
+ginx is in maintenance mode: it gets fixes, but new features land in fiberx and httpx only. For readiness on gin, mount the probe yourself: `e.GET("/ready", gin.WrapH(probe))`.
+
+### Health and readiness (`health`)
+
+`/health` (liveness) only says the process runs. `/ready` (readiness) also runs your checks, and fails as soon as shutdown starts, so the load balancer stops sending traffic before the server closes:
+
+```go
+probe := health.New(ctx, map[string]health.Check{ // ctx: the one cancelled on SIGTERM
+	"postgres": sqlDB.PingContext,                 // sqlDB, _ := db.DB()
+	"redis":    func(ctx context.Context) error { return rdb.Ping(ctx).Err() },
+})
+srv := fiberx.New(fiberx.WithReadiness(probe))      // httpx: httpx.Middleware(log, httpx.WithReadiness(probe))
+```
+
+`/ready` answers 200, or 503 with code `NOT_READY` and which check is `down` (the cause is logged, not sent). The checks share a 2s timeout. Neither probe is traced or access-logged.
+
+A worker has no HTTP server, so serve the probe on its own port: `go http.ListenAndServe(":8081", probe)` answers `GET /health` and `GET /ready`.
+
+On Kubernetes, point the liveness probe at `/health` and the readiness probe at `/ready`. Kubernetes removes a pod from its Service at the same time as it sends SIGTERM, so add a short `preStop` sleep (`sleep 5`) to let in-flight routing settle before the server stops accepting.
+
 ### Request validation (`validate`)
 
 `Bind` parses the JSON body and checks the `validate` tags ([go-playground/validator](https://github.com/go-playground/validator)). A missing or malformed body is a 400 `"invalid request body"`. A body over 4 MB is a 413. A failed rule is a 400 that names the field.
@@ -314,14 +349,14 @@ Every adapter writes one access log line per request and skips `/health`:
 {"msg":"http","method":"GET","path":"/users/42","status":200,"duration_ms":3,"ip":"10.0.0.7","request_id":"...","trace_id":"...","span_id":"..."}
 ```
 
-### Tracing (`tracer`, `tracer/otel`)
+### Tracing (`tracer/otel`)
 
 ```go
-tr, shutdown, err := otel.NewTracer(ctx,
-	tracer.WithServiceName("user-service"),
-	tracer.WithEndpoint(config.String("OTEL_ENDPOINT", "")), // e.g. "otel-collector:4318"; empty = no-op
-	tracer.WithInsecure(true),                               // plain HTTP to the collector
-	tracer.WithTraceRate(0.1),                               // sample 10%; default 1 (all)
+_, shutdown, err := otel.NewTracer(ctx,
+	otel.WithServiceName("user-service"),
+	otel.WithEndpoint(config.String("OTEL_ENDPOINT", "")), // e.g. "otel-collector:4318"; empty = no export
+	otel.WithInsecure(true),                               // plain HTTP to the collector
+	otel.WithTraceRate(0.1),                               // sample 10%; default 1 (all)
 )
 if err != nil {
 	return err
@@ -329,16 +364,42 @@ if err != nil {
 defer shutdown(context.Background()) // flushes pending spans
 ```
 
-Each HTTP request gets a server span named after its route, for example `GET /users/:id`. To add your own spans, give services the `tracer.Tracer`:
+`NewTracer` installs the global OpenTelemetry provider. Every adapter takes its spans from there, so each HTTP request, query, command and message gets a span with no further code. The exporter also reads the standard `OTEL_EXPORTER_OTLP_*` variables, such as `OTEL_EXPORTER_OTLP_HEADERS` for a hosted backend's auth header. Any OTLP backend works: Grafana Tempo (through Alloy or a collector), Jaeger, Elastic APM, Honeycomb, …
+
+For a span of your own, use OpenTelemetry directly (`go.opentelemetry.io/otel`):
 
 ```go
-ctx, span := s.tracer.Start(ctx, "UserService.Create")
+ctx, span := otel.Tracer("user-service").Start(ctx, "UserService.Create")
 defer span.End()
 ```
 
-In tests, use `tracer.NewNoopTracer()`.
+**Outgoing HTTP calls** (`core/httpclient`): wrap the client's transport, and build each request from the incoming request's context. The call gets a client span, and the next service receives `traceparent` and `X-Request-ID`, so it continues the same trace and logs the same request id:
 
-For outgoing HTTP calls, wrap your client's transport with [otelhttp](https://pkg.go.dev/go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp). The call then gets a client span and sends `traceparent` to the next service: `&http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}`.
+```go
+client := &http.Client{Transport: httpclient.Transport(nil), Timeout: 10 * time.Second}
+req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://order-service/api/v1/orders", nil)
+res, err := client.Do(req)
+```
+
+### Metrics
+
+nauron sends no metrics of its own. The spans already hold what the usual RED metrics need (rate, errors, duration per route, query and queue), so let the collector derive them with the [spanmetrics connector](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/connector/spanmetricsconnector):
+
+```yaml
+# OpenTelemetry Collector (Grafana Alloy has the same connector)
+connectors:
+  spanmetrics: {}
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [otlp/tempo, spanmetrics]
+    metrics:
+      receivers: [spanmetrics]
+      exporters: [prometheus]
+```
+
+The connector only sees the spans it receives. With `WithTraceRate` below 1 the metrics count only the sampled share, so keep the rate at 1 and sample in the collector (tail sampling, after `spanmetrics`) if you need both.
 
 ### Postgres (`gormx`)
 

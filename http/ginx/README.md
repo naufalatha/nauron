@@ -8,4 +8,6 @@ go get github.com/naufalatha/nauron/http/ginx@latest
 
 Usage, examples and the full module list: [nauron README](https://github.com/naufalatha/nauron#readme).
 
+**Maintenance mode:** ginx gets bug and security fixes, but new features (such as `/ready`) land in fiberx and httpx only.
+
 Use the same version for every nauron module.
