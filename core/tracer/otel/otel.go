@@ -17,13 +17,16 @@ import (
 
 // NewTracer installs the global tracer provider and W3C trace-context propagation, and
 // returns a Tracer for the service. Call shutdown on exit to flush buffered spans.
-// Without an endpoint it installs nothing and returns tracer.NewNoopTracer(), so local runs
-// need no collector.
+// Without an endpoint it installs only the propagation and returns tracer.NewNoopTracer(),
+// so local runs need no collector and an incoming traceparent still reaches outgoing
+// calls and messages.
 func NewTracer(ctx context.Context, opts ...tracer.Option) (t tracer.Tracer, shutdown func(context.Context) error, err error) {
 	cfg := tracer.Config{ServiceName: "service", TraceRate: 1}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
+	// always: a service without its own exporter must still pass the caller's trace along
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
 	if cfg.Endpoint == "" {
 		return tracer.NewNoopTracer(), func(context.Context) error { return nil }, nil
 	}
@@ -42,7 +45,6 @@ func NewTracer(ctx context.Context, opts ...tracer.Option) (t tracer.Tracer, shu
 		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(cfg.TraceRate))),
 	)
 	otel.SetTracerProvider(tp)
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
 	return tp.Tracer(cfg.ServiceName), tp.Shutdown, nil
 }
 

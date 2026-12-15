@@ -62,8 +62,9 @@ func after(db *gorm.DB) {
 	o, _ := db.InstanceGet(opKey)
 	op, _ := o.(string)
 	if op == "" {
-		op, _, _ = strings.Cut(strings.TrimSpace(query), " ")
-		op = strings.ToUpper(op)
+		if f := strings.Fields(query); len(f) > 0 { // first word, whatever whitespace follows
+			op = strings.ToUpper(f[0])
+		}
 	}
 	name := op
 	if t := db.Statement.Table; t != "" {

@@ -67,7 +67,7 @@ func New(opts ...Option) *Server {
 		WriteTimeout: 30 * time.Second,
 		IdleTimeout:  60 * time.Second,
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
-			return Fail(c, httpcore.Failure(c.UserContext(), log, fromFiber(err), c.Path()))
+			return fail(c, log, err)
 		},
 	})
 	s := &Server{RouteGroup: &RouteGroup{router: app}, app: app}

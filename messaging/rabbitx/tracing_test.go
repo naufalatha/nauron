@@ -11,6 +11,9 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
+
+	"github.com/naufalatha/nauron/core/header"
+	"github.com/naufalatha/nauron/core/requestctx"
 )
 
 func recorder(t *testing.T) *tracetest.SpanRecorder {
@@ -84,5 +87,15 @@ func TestPublishingCarriesTraceparent(t *testing.T) {
 	}
 	if err := p.Headers.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPublishingCarriesRequestID(t *testing.T) {
+	ctx := requestctx.With(context.Background(), requestctx.Values{RequestID: "req-1"})
+	if got := publishing(ctx, nil).Headers[header.XRequestID]; got != "req-1" {
+		t.Fatalf("X-Request-ID = %v", got)
+	}
+	if _, ok := publishing(context.Background(), nil).Headers[header.XRequestID]; ok {
+		t.Fatal("no request id in ctx must add no header")
 	}
 }

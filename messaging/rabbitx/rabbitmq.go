@@ -21,6 +21,9 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"go.opentelemetry.io/otel/codes"
+
+	"github.com/naufalatha/nauron/core/header"
+	"github.com/naufalatha/nauron/core/requestctx"
 )
 
 type Client struct {
@@ -81,6 +84,11 @@ func New(opts ...Option) (*Client, error) {
 	if err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("rabbitmq channel: %w", err)
+	}
+	// confirm mode: Publish returns only once the broker has taken the message
+	if err := ch.Confirm(false); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("rabbitmq confirm mode: %w", err)
 	}
 	// buffered: amqp091 blocks its shutdown path on unbuffered notify channels
 	closed := ch.NotifyClose(make(chan *amqp.Error, 1))
@@ -152,8 +160,13 @@ func (c *Client) DeclareExchange(name string) error {
 	return nil
 }
 
-// Publish sends msg as persistent JSON. Use exchange "" and routingKey = queue name to
-// publish straight to a queue.
+// Publish sends msg as persistent JSON and waits for the broker to confirm it, so a nil
+// error means the broker has the message (written to disk for a durable queue). The
+// request id in ctx (requestctx) travels in the X-Request-ID header. Use exchange "" and
+// routingKey = queue name to publish straight to a queue.
+//
+// A message that matches no queue (missing queue, or no binding on the exchange) is still
+// confirmed and dropped: that is AMQP. Declare the queues on both sides to rule it out.
 func (c *Client) Publish(ctx context.Context, exchange, routingKey string, msg any) error {
 	body, err := json.Marshal(msg)
 	if err != nil {
@@ -161,10 +174,25 @@ func (c *Client) Publish(ctx context.Context, exchange, routingKey string, msg a
 	}
 	ctx, span := startPublishSpan(ctx, exchange, routingKey)
 	defer span.End()
-	if err := c.pub.PublishWithContext(ctx, exchange, routingKey, false, false, publishing(ctx, body)); err != nil {
+	err = c.publish(ctx, exchange, routingKey, publishing(ctx, body))
+	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "")
+	}
+	return err
+}
+
+func (c *Client) publish(ctx context.Context, exchange, routingKey string, p amqp.Publishing) error {
+	conf, err := c.pub.PublishWithDeferredConfirmWithContext(ctx, exchange, routingKey, false, false, p)
+	if err != nil {
 		return err
+	}
+	acked, err := conf.WaitContext(ctx)
+	if err != nil {
+		return fmt.Errorf("publish confirm: %w", err)
+	}
+	if !acked {
+		return errors.New("publish: broker rejected the message (nack)")
 	}
 	return nil
 }
@@ -217,6 +245,9 @@ func (c *Client) Consume(ctx context.Context, queue string, prefetch int, handle
 func process(ctx context.Context, ch *amqp.Channel, q Queue, queue string, d amqp.Delivery, handler Handler) {
 	ctx, span := startProcessSpan(ctx, queue, d)
 	defer span.End()
+	if id, _ := d.Headers[header.XRequestID].(string); id != "" {
+		ctx = requestctx.With(ctx, requestctx.Values{RequestID: id})
+	}
 	err := safe(ctx, handler, d)
 	if err == nil {
 		_ = d.Ack(false)
@@ -225,7 +256,7 @@ func process(ctx context.Context, ch *amqp.Channel, q Queue, queue string, d amq
 	span.RecordError(err)
 	span.SetStatus(codes.Error, "")
 	if n := retryCount(d); n < q.MaxRetries {
-		if retry(ch, queue, d, n+1) {
+		if retry(ctx, ch, queue, d, n+1) {
 			slog.WarnContext(ctx, "message failed, will retry", "queue", queue, "retry", n+1, "of", q.MaxRetries, "err", err)
 			_ = d.Ack(false)
 			return
@@ -245,11 +276,11 @@ func (c *Client) Close() error {
 }
 
 // retry puts a copy of d with retry count n on "<queue>.retry" and reports whether the
-// broker confirmed it. Not using ctx: a retry must still go out while shutting down.
-func retry(ch *amqp.Channel, queue string, d amqp.Delivery, n int) bool {
+// broker confirmed it. ctx is only for logging: a retry must still go out while shutting down.
+func retry(ctx context.Context, ch *amqp.Channel, queue string, d amqp.Delivery, n int) bool {
 	conf, err := ch.PublishWithDeferredConfirm("", queue+".retry", false, false, retryPublishing(d, n))
 	if err != nil {
-		slog.Error("publish retry", "queue", queue, "err", err)
+		slog.ErrorContext(ctx, "publish retry", "queue", queue, "err", err)
 		return false
 	}
 	return conf.Wait()
@@ -296,7 +327,7 @@ func retryPublishing(d amqp.Delivery, n int) amqp.Publishing {
 func safe(ctx context.Context, h Handler, d amqp.Delivery) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Error("consumer panic", "panic", r, "stack", string(debug.Stack()))
+			slog.ErrorContext(ctx, "consumer panic", "panic", r, "stack", string(debug.Stack()))
 			err = fmt.Errorf("panic: %v", r)
 		}
 	}()

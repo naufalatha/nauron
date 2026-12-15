@@ -16,7 +16,7 @@ if [[ -n $(git status --porcelain) ]]; then
 	exit 1
 fi
 
-mods=$(find . -mindepth 2 -name go.mod -not -path './.git/*' -exec dirname {} \; | sed 's#^\./##' | sort)
+mods=$(git ls-files -- '*/go.mod' | xargs -n1 dirname | sort)
 for m in $mods; do
 	# only adapters that use core; the replace line keeps local builds on this commit's core
 	if grep -q 'github.com/naufalatha/nauron v' "$m/go.mod"; then

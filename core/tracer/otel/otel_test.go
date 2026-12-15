@@ -14,6 +14,7 @@ import (
 )
 
 func TestNewTracerDisabled(t *testing.T) {
+	t.Cleanup(func() { otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator()) })
 	before := otel.GetTracerProvider()
 	tr, shutdown, err := NewTracer(context.Background(), tracer.WithServiceName("svc"))
 	if err != nil {
@@ -27,6 +28,15 @@ func TestNewTracerDisabled(t *testing.T) {
 	}
 	if _, span := tr.Start(context.Background(), "x"); span.SpanContext().IsValid() {
 		t.Fatal("disabled tracing produced a real span")
+	}
+	// an incoming trace still passes through to outgoing calls
+	const tp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	ctx := otel.GetTextMapPropagator().Extract(context.Background(), propagation.MapCarrier{"traceparent": tp})
+	ctx, _ = otel.Tracer("x").Start(ctx, "x")
+	out := propagation.MapCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, out)
+	if out["traceparent"] != tp {
+		t.Fatalf("traceparent = %q, want %q", out["traceparent"], tp)
 	}
 }
 

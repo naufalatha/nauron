@@ -3,6 +3,7 @@ module github.com/naufalatha/nauron/messaging/rabbitx
 go 1.26.0
 
 require (
+	github.com/naufalatha/nauron v0.7.1
 	github.com/rabbitmq/amqp091-go v1.17.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
@@ -19,3 +20,5 @@ require (
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )
+
+replace github.com/naufalatha/nauron => ../..

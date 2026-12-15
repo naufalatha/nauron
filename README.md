@@ -19,10 +19,10 @@ nauron is a toolkit, not a framework. Pick the modules you need and keep your ow
 - **Tracing:** OpenTelemetry over OTLP/HTTP.
   - HTTP requests, SQL queries, Redis commands, Elasticsearch requests and RabbitMQ messages get spans.
   - A trace continues from publisher to consumer.
-  - With no endpoint configured, tracing is a no-op.
+  - With no endpoint configured, the service records no spans but still passes an incoming `traceparent` on to the messages it publishes.
 - **No query values in telemetry.** SQL parameters, Redis arguments and Elasticsearch bodies never reach spans or logs.
 - **Postgres** ([GORM](https://gorm.io)), **Redis** ([go-redis v9](https://github.com/redis/go-redis)), **Elasticsearch v8** (typed client): each is checked with a ping at startup.
-- **RabbitMQ:** JSON publish, consume with panic recovery, topic exchanges, delayed retries, then a dead-letter queue.
+- **RabbitMQ:** JSON publish confirmed by the broker, consume with panic recovery, topic exchanges, delayed retries, then a dead-letter queue. The request id travels with the message, so worker logs match the request that caused them.
 - **Config** from environment variables, with defaults.
 
 Every client constructor has the form `New(ctx, opts...)`, takes `WithX` options, and uses defaults that work locally. It returns the library's own client (`*gorm.DB`, `*redis.Client`, …), so you use the full upstream API.
