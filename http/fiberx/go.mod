@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/gofiber/fiber/v3 v3.8.0
 	github.com/gofiber/utils/v2 v2.6.6
-	github.com/naufalatha/nauron v0.7.1
+	github.com/naufalatha/nauron v0.8.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
