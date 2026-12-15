@@ -40,7 +40,7 @@ func fail(c fiber.Ctx, log *slog.Logger, err error) error {
 
 // fromFiber turns a *fiber.Error into a *response.Error; other errors pass through.
 // Fiber's router answers an unknown route with a bare "Not Found": it gets the same text
-// as httpx and ginx.
+// as httpx.
 func fromFiber(c fiber.Ctx, err error) error {
 	if err == fiber.ErrNotFound {
 		return httpcore.NotFound(c.Method(), c.Path())

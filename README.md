@@ -1,12 +1,12 @@
 # nauron
 
-A Go toolkit for backend microservices: config, structured logging, tracing, one JSON response envelope, request context, an HTTP layer for Fiber, gin, chi and net/http, and ready clients for Postgres, Redis, Elasticsearch and RabbitMQ. Every service gets the same defaults.
+A Go toolkit for backend microservices: config, structured logging, tracing, one JSON response envelope, request context, an HTTP layer for Fiber, chi and net/http, and ready clients for Postgres, Redis, Elasticsearch and RabbitMQ. Every service gets the same defaults.
 
 nauron is a toolkit, not a framework. Pick the modules you need and keep your own project layout. There is no DI container, no code generation, and no transport of its own. Business logic stays in your service.
 
 ## Features
 
-- **HTTP layer for Fiber, gin, chi and net/http.** Every adapter behaves the same:
+- **HTTP layer for Fiber, chi and net/http.** Both adapters behave the same:
   - `X-Request-ID` is kept or generated, and echoed back.
   - Each request gets an OpenTelemetry server span named after its route.
   - Each request gets one JSON access log line.
@@ -37,7 +37,6 @@ Each module has its own `go.mod`, so you only pull in the dependencies of the mo
 | core | `github.com/naufalatha/nauron` | `core/config`, `core/header`, `core/requestctx`, `core/response`, `core/validate`, `core/logger`, `core/tracer/otel`, `core/health`, `core/httpclient`, `core/server` (`Run` for net/http) |
 | fiberx | `github.com/naufalatha/nauron/http/fiberx` | Fiber server with decorators, middleware, writers, `Bind`, graceful `Run` |
 | httpx | `github.com/naufalatha/nauron/http/httpx` | net/http and chi middleware, writers, `Bind`, 404/405 handlers |
-| ginx | `github.com/naufalatha/nauron/http/ginx` | gin middleware, `Setup`, writers, `Bind`. Maintenance only: fixes, no new features |
 | gormx | `github.com/naufalatha/nauron/database/gormx` | GORM on Postgres, with query spans |
 | redisx | `github.com/naufalatha/nauron/database/redisx` | Redis client, with command spans |
 | elasticx | `github.com/naufalatha/nauron/database/elasticx` | Typed Elasticsearch v8 client, with request spans |
@@ -46,7 +45,7 @@ Each module has its own `go.mod`, so you only pull in the dependencies of the mo
 ```
 nauron/
 ├── core/         config, header, requestctx, response, validate, logger, tracer/otel, health, httpclient, server (the core module)
-├── http/         fiberx, httpx, ginx        (one module each)
+├── http/         fiberx, httpx              (one module each)
 ├── database/     gormx, redisx, elasticx    (one module each)
 ├── messaging/    rabbitx                    (one module)
 └── internal/     code the HTTP adapters share; not public API
@@ -70,9 +69,9 @@ Add the other modules the same way (`.../http/httpx`, `.../database/gormx`, …)
 Upgrading from v0.7: v0.8.0 has breaking changes.
 
 - **fiberx is on Fiber v3** (Fiber v2 is deprecated upstream). Handlers take `fiber.Ctx` (an interface) instead of `*fiber.Ctx`, and `c.UserContext()` becomes `c.Context()`. See the [Fiber v3 migration guide](https://docs.gofiber.io/whats_new) for the rest of the Fiber API.
-- **`fiberx.Bind` accepts JSON only**, like httpx and ginx. Form and XML bodies are now a 400.
+- **`fiberx.Bind` accepts JSON only**, like httpx. Form and XML bodies are now a 400.
 - **`core/tracer` is gone.** The options moved to `core/tracer/otel` (`tracer.WithEndpoint` → `otel.WithEndpoint`, …), and `otel.NewTracer` returns OpenTelemetry's own `trace.Tracer`.
-- **ginx is in maintenance mode.** It gets fixes, but not new features such as `/ready`.
+- **ginx is removed.** A gin service stays on `http/ginx` v0.7.x, or moves to chi (`httpx`) or Fiber (`fiberx`).
 
 Upgrading from v0.6: v0.7.0 groups the repo into folders, so import paths change (package names do not):
 
@@ -216,13 +215,13 @@ Any other error becomes a 500 `"internal server error"`. The real error is logge
 
 Each HTTP adapter has the same writers:
 
-| | Fiber (`fiberx`) | net/http, chi (`httpx`) | gin (`ginx`) |
-|---|---|---|---|
-| 200 | `fiberx.OK(c, data)` | `httpx.OK(w, r, data)` | `ginx.OK(c, data)` |
-| 201 | `fiberx.Created(c, data)` | `httpx.Created(w, r, data)` | `ginx.Created(c, data)` |
-| 200 + meta | `fiberx.List(c, data, meta)` | `httpx.List(w, r, data, meta)` | `ginx.List(c, data, meta)` |
-| error | `return err` | `httpx.Fail(w, r, err)` | `ginx.Fail(c, err)` |
-| body | `fiberx.Bind(c, &req)` | `httpx.Bind(r, &req)` | `ginx.Bind(c, &req)` |
+| | Fiber (`fiberx`) | net/http, chi (`httpx`) |
+|---|---|---|
+| 200 | `fiberx.OK(c, data)` | `httpx.OK(w, r, data)` |
+| 201 | `fiberx.Created(c, data)` | `httpx.Created(w, r, data)` |
+| 200 + meta | `fiberx.List(c, data, meta)` | `httpx.List(w, r, data, meta)` |
+| error | `return err` | `httpx.Fail(w, r, err)` |
+| body | `fiberx.Bind(c, &req)` | `httpx.Bind(r, &req)` |
 
 ### Fiber (`fiberx`)
 
@@ -265,21 +264,6 @@ Steps 1 and 2 run on every request, including 404s. In tests, `srv.App()` return
   - `ServeMux` has no hook for 405, so it keeps its plain-text answer there.
 
 Serve with `server.Run(ctx, &http.Server{...}, closers...)` from core. It shuts down gracefully (10s), then runs the closers in order. Set `ReadHeaderTimeout` on the server (as in the quick start): `http.Server` has no timeouts by default.
-
-### gin (`ginx`)
-
-```go
-e := gin.New()
-ginx.Setup(e, log) // middleware chain, 404/405 envelope, GET /health
-e.GET("/users/:id", h.Get)
-e.GET("/me", ginx.AuthUser(), h.Me)
-
-return server.Run(ctx, &http.Server{Addr: ":8080", Handler: e, ReadHeaderTimeout: 10 * time.Second}, bus.Close, rdb.Close)
-```
-
-`ginx.Bind` validates `validate` tags, the same as the other adapters, not gin's `binding` tags.
-
-ginx is in maintenance mode: it gets fixes, but new features land in fiberx and httpx only. For readiness on gin, mount the probe yourself: `e.GET("/ready", gin.WrapH(probe))`.
 
 ### Health and readiness (`health`)
 

@@ -2,7 +2,7 @@
 //
 //	{"success":true,"code":"OK","message":"success","data":{...},"meta":{...},"request_id":"..."}
 //
-// Handlers return the adapter's writer on success (fiberx.OK, httpx.OK, ginx.OK) and an
+// Handlers return the adapter's writer on success (fiberx.OK, httpx.OK) and an
 // *Error on failure, e.g. response.NotFound("user not found"); the adapter turns it into the
 // envelope.
 package response

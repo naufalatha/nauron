@@ -1,5 +1,5 @@
-// Package httpx gives net/http and chi services the same request handling as fiberx and
-// ginx: request id, tracing, request context, access log, panic recovery, /health and the
+// Package httpx gives net/http and chi services the same request handling as fiberx:
+// request id, tracing, request context, access log, panic recovery, /health and the
 // JSON envelope. Middleware are func(http.Handler) http.Handler, so they plug into chi,
 // http.ServeMux or anything else built on net/http.
 //

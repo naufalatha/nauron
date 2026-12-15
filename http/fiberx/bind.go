@@ -11,7 +11,7 @@ import (
 
 // Bind parses the JSON body into v and checks its `validate` tags
 // (github.com/go-playground/validator). A body that is not JSON, missing or malformed is a
-// 400 "invalid request body", like httpx and ginx.
+// 400 "invalid request body", like httpx.
 //
 //	type createUserReq struct {
 //	    Email string `json:"email" validate:"required,email"`

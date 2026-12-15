@@ -1,4 +1,4 @@
-// Package httpcore is the logic every nauron HTTP adapter (fiberx, httpx, ginx) shares, so
+// Package httpcore is the logic every nauron HTTP adapter (fiberx, httpx) shares, so
 // they log, trace and answer the same way. Not public API, but adapters of an older version
 // can be built against a newer core (Go picks the highest core version required), so changes
 // here are additive only: never change or remove an exported identifier or its behaviour.
