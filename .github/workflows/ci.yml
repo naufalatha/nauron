@@ -39,6 +39,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go }}
+          check-latest: true # the runner's cached Go can lag a security patch; govulncheck fails on it
       - run: make check
       - if: matrix.go == '1.27'
         run: make vuln
