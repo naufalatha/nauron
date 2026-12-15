@@ -149,7 +149,8 @@ func Logger(log *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// Recover turns a panic into a 500 envelope (unless the handler already wrote) and logs the stack.
+// Recover turns a panic into a 500 envelope and logs the stack. If the handler had already
+// started the response, it can only be cut short: the access log and span record a 500.
 func Recover() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -158,6 +159,12 @@ func Recover() func(http.Handler) http.Handler {
 				if rec := recover(); rec != nil {
 					if rec == http.ErrAbortHandler {
 						panic(rec) // net/http's own signal to abort the response
+					}
+					if sw.written() {
+						// the client already has the headers; the log and span still see the failure
+						_ = httpcore.Recovered(r.Context(), rec)
+						sw.status = http.StatusInternalServerError
+						return
 					}
 					Fail(sw, r, httpcore.Recovered(r.Context(), rec))
 				}
@@ -197,6 +204,10 @@ func wrap(w http.ResponseWriter) *statusWriter {
 }
 
 func (w *statusWriter) WriteHeader(status int) {
+	if status >= 100 && status < 200 && status != http.StatusSwitchingProtocols {
+		w.ResponseWriter.WriteHeader(status) // informational (103 Early Hints): the final status still follows
+		return
+	}
 	if w.status != 0 {
 		return
 	}

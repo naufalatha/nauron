@@ -1,11 +1,13 @@
 package fiberx_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
@@ -54,5 +56,22 @@ func TestEnvelope(t *testing.T) {
 		if b.RequestID == "" {
 			t.Errorf("%s: missing request_id", tc.path)
 		}
+	}
+}
+
+func TestFailCalledDirectlyLogs(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	srv := fiberx.New(fiberx.WithLogger(slog.New(slog.DiscardHandler)))
+	srv.App().Get("/x", func(c *fiber.Ctx) error { return fiberx.Fail(c, errors.New("db down")) })
+	res, err := srv.App().Test(httptest.NewRequest("GET", "/x", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != 500 || !strings.Contains(logs.String(), "db down") {
+		t.Fatalf("status=%d logs=%s", res.StatusCode, logs.String())
 	}
 }

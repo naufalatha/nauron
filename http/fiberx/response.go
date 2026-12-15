@@ -2,6 +2,7 @@ package fiberx
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/gofiber/fiber/v2"
@@ -28,10 +29,12 @@ func write(c *fiber.Ctx, status int, data any, meta *response.Meta) error {
 
 // Fail writes the error envelope. *response.Error keeps its status/code, fiber errors (404
 // route, 405, bad body) keep their status, anything else becomes a 500 with a generic message
-// so internals never leak to clients. Handlers usually just return the error instead: New's
-// error handler calls Fail.
-func Fail(c *fiber.Ctx, err error) error {
-	e := response.From(fromFiber(err))
+// so internals never leak to clients. A 5xx is logged (slog.Default) and recorded on the
+// request span. Handlers usually just return the error instead: New's error handler does this.
+func Fail(c *fiber.Ctx, err error) error { return fail(c, slog.Default(), err) }
+
+func fail(c *fiber.Ctx, log *slog.Logger, err error) error {
+	e := httpcore.Failure(c.UserContext(), log, fromFiber(err), c.Path())
 	return c.Status(e.Status).JSON(httpcore.ErrorBody(e, c.GetRespHeader(header.XRequestID)))
 }
 

@@ -8,6 +8,9 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/naufalatha/nauron/core/header"
+	"github.com/naufalatha/nauron/core/requestctx"
 )
 
 const tracerName = "github.com/naufalatha/nauron/messaging/rabbitx"
@@ -57,10 +60,14 @@ func attrs(dest, op string) []attribute.KeyValue {
 	}
 }
 
-// publishing is a persistent JSON message whose headers carry the trace context of ctx.
+// publishing is a persistent JSON message whose headers carry the trace context and
+// request id of ctx.
 func publishing(ctx context.Context, body []byte) amqp.Publishing {
 	h := amqp.Table{}
 	otel.GetTextMapPropagator().Inject(ctx, headerCarrier(h))
+	if id := requestctx.From(ctx).RequestID; id != "" {
+		h[header.XRequestID] = id // the worker's logs carry the request that caused them
+	}
 	return amqp.Publishing{
 		Headers:      h,
 		ContentType:  "application/json",

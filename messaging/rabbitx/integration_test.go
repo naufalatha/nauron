@@ -11,6 +11,8 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/naufalatha/nauron/core/requestctx"
 )
 
 // Runs only with a real broker: RABBITMQ_TEST_URL=amqp://guest:guest@localhost:5672/ go test ./... (in rabbitx)
@@ -41,13 +43,17 @@ func TestRetryThenDLQIntegration(t *testing.T) {
 	recorder(t)
 	pubCtx, pubSpan := otel.Tracer("test").Start(ctx, "test")
 	wantTrace := pubSpan.SpanContext().TraceID()
-	var calls, sameTrace atomic.Int32
+	pubCtx = requestctx.With(pubCtx, requestctx.Values{RequestID: "req-1"})
+	var calls, sameTrace, sameReq atomic.Int32
 	done := make(chan error, 1)
 	go func() {
 		done <- c.Consume(ctx, name, 1, func(hctx context.Context, _ amqp.Delivery) error {
 			calls.Add(1)
 			if trace.SpanContextFromContext(hctx).TraceID() == wantTrace {
 				sameTrace.Add(1)
+			}
+			if requestctx.From(hctx).RequestID == "req-1" {
+				sameReq.Add(1)
 			}
 			return errors.New("always fails")
 		})
@@ -65,8 +71,8 @@ func TestRetryThenDLQIntegration(t *testing.T) {
 			if got := calls.Load(); got != 3 {
 				t.Fatalf("handler calls = %d, want 3", got)
 			}
-			if sameTrace.Load() != 3 {
-				t.Fatalf("handler saw the publisher's trace %d of 3 times", sameTrace.Load())
+			if sameTrace.Load() != 3 || sameReq.Load() != 3 {
+				t.Fatalf("handler saw the publisher's trace %d and request id %d of 3 times", sameTrace.Load(), sameReq.Load())
 			}
 			if retryCount(d) != 2 || string(d.Body) != `{"id":1}` {
 				t.Fatalf("dlq message: retries=%d body=%s", retryCount(d), d.Body)

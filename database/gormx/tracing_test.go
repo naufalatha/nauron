@@ -90,6 +90,16 @@ func TestSpanRawStatement(t *testing.T) {
 	}
 }
 
+func TestSpanRawMultiline(t *testing.T) {
+	db, rec := dryDB(t, gormlogger.Discard)
+	db.Exec("\n  delete\n\tFROM users WHERE id = ?", 1)
+
+	spans := rec.Ended()
+	if len(spans) != 1 || spans[0].Name() != "DELETE" {
+		t.Fatalf("spans = %v", spans)
+	}
+}
+
 func TestNotFoundIsNotError(t *testing.T) {
 	db, rec := dryDB(t, gormlogger.Discard)
 	// DryRun never reaches the database, so fake its answer right before our after hook

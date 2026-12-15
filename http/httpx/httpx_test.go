@@ -54,6 +54,21 @@ func TestPanicAfterWrite(t *testing.T) {
 	if !strings.Contains(logs.String(), `"msg":"panic"`) {
 		t.Fatalf("panic not logged: %s", logs.String())
 	}
+	if !strings.Contains(logs.String(), `"status":500`) {
+		t.Fatalf("access log must record the failure as 500: %s", logs.String())
+	}
+}
+
+func TestEarlyHintsKeepFinalStatus(t *testing.T) {
+	var logs bytes.Buffer
+	h := httpx.Middleware(slog.New(slog.NewJSONHandler(&logs, nil)))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusEarlyHints)
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	serve(h, "GET", "/x") // httptest.ResponseRecorder keeps the 103 as Code; net/http sends both
+	if !strings.Contains(logs.String(), `"status":418`) {
+		t.Fatalf("log = %s", logs.String())
+	}
 }
 
 func TestNoWriteIs200(t *testing.T) {
