@@ -1,7 +1,7 @@
 // Package requestctx carries per-request values (request id, user id, language) in a
 // context.Context, so services and repositories never read HTTP headers.
 //
-// Every nauron HTTP adapter (fiberx, httpx, ginx) fills it from the X-Request-ID, X-User-ID
+// Every nauron HTTP adapter (fiberx, httpx) fills it from the X-Request-ID, X-User-ID
 // and Accept-Language headers. Workers and tests set it themselves with With.
 package requestctx
 

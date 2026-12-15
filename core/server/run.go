@@ -1,5 +1,5 @@
-// Package server runs a net/http server with graceful shutdown. httpx (chi, net/http) and
-// ginx (gin) services use it; fiberx has its own Run.
+// Package server runs a net/http server with graceful shutdown. httpx (chi, net/http)
+// services use it; fiberx has its own Run.
 package server
 
 import (

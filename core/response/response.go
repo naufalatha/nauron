@@ -2,7 +2,7 @@
 //
 //	{"success":true,"code":"OK","message":"success","data":{...},"meta":{...},"request_id":"..."}
 //
-// Handlers return the adapter's writer on success (fiberx.OK, httpx.OK, ginx.OK) and an
+// Handlers return the adapter's writer on success (fiberx.OK, httpx.OK) and an
 // *Error on failure, e.g. response.NotFound("user not found"); the adapter turns it into the
 // envelope.
 package response
@@ -14,12 +14,21 @@ import (
 
 // Body is the standard response envelope.
 type Body struct {
-	Success   bool   `json:"success"`
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	Data      any    `json:"data,omitempty"`
-	Meta      *Meta  `json:"meta,omitempty"`
-	RequestID string `json:"request_id,omitempty"`
+	Success   bool         `json:"success"`
+	Code      string       `json:"code"`
+	Message   string       `json:"message"`
+	Data      any          `json:"data,omitempty"`
+	Meta      *Meta        `json:"meta,omitempty"`
+	RequestID string       `json:"request_id,omitempty"`
+	Errors    []FieldError `json:"errors,omitempty"` // which fields failed validation, for a 400
+}
+
+// FieldError is one failed validation rule, e.g. {"field":"name","rule":"max","param":"100"}.
+// Field is the name the client sent (the json tag).
+type FieldError struct {
+	Field string `json:"field"`
+	Rule  string `json:"rule"`
+	Param string `json:"param,omitempty"`
 }
 
 // Meta carries pagination info for list endpoints.
@@ -34,7 +43,8 @@ type Error struct {
 	Status  int
 	Code    string
 	Message string
-	Err     error // optional cause, logged but never sent to the client
+	Fields  []FieldError // sent to the client as "errors"
+	Err     error        // optional cause, logged but never sent to the client
 }
 
 func (e *Error) Error() string {

@@ -243,6 +243,9 @@ func Contract(t *testing.T, build func(log *slog.Logger) App) {
 		expect(t, res, b, 413, "REQUEST_TOO_LARGE", "")
 		res, b, _ = do(t, "POST", "/items", `{}`, "Content-Type", "application/json")
 		expect(t, res, b, 400, "BAD_REQUEST", "name: required")
+		if len(b.Errors) != 1 || b.Errors[0] != (response.FieldError{Field: "name", Rule: "required"}) {
+			t.Fatalf("errors = %+v", b.Errors)
+		}
 		res, b, _ = do(t, "POST", "/items", `{"name":"a"}`, "Content-Type", "application/json")
 		expect(t, res, b, 201, "OK", "success")
 	})

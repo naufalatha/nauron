@@ -1,6 +1,6 @@
 # nauron/http/fiberx
 
-Fiber server with the nauron middleware chain, JSON envelope, Bind and graceful Run.
+Fiber v3 server with the nauron middleware chain, JSON envelope, Bind and graceful Run.
 
 ```bash
 go get github.com/naufalatha/nauron/http/fiberx@latest

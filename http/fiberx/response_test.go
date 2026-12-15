@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/naufalatha/nauron/core/response"
 	"github.com/naufalatha/nauron/http/fiberx"
@@ -19,13 +19,13 @@ import (
 func TestEnvelope(t *testing.T) {
 	srv := fiberx.New(fiberx.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
 	app := srv.App()
-	app.Get("/ok", func(c *fiber.Ctx) error { return fiberx.OK(c, fiber.Map{"id": 1}) })
-	app.Get("/missing", func(c *fiber.Ctx) error { return response.NotFound("user not found") })
-	app.Get("/wrapped", func(c *fiber.Ctx) error {
+	app.Get("/ok", func(c fiber.Ctx) error { return fiberx.OK(c, fiber.Map{"id": 1}) })
+	app.Get("/missing", func(c fiber.Ctx) error { return response.NotFound("user not found") })
+	app.Get("/wrapped", func(c fiber.Ctx) error {
 		return response.Conflict("dup").Wrap(errors.New("pq: unique violation"))
 	})
-	app.Get("/boom", func(c *fiber.Ctx) error { return errors.New("db password=secret leaked?") })
-	app.Get("/panic", func(c *fiber.Ctx) error { panic("oops") })
+	app.Get("/boom", func(c fiber.Ctx) error { return errors.New("db password=secret leaked?") })
+	app.Get("/panic", func(c fiber.Ctx) error { panic("oops") })
 
 	cases := []struct {
 		path    string
@@ -66,7 +66,7 @@ func TestFailCalledDirectlyLogs(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	srv := fiberx.New(fiberx.WithLogger(slog.New(slog.DiscardHandler)))
-	srv.App().Get("/x", func(c *fiber.Ctx) error { return fiberx.Fail(c, errors.New("db down")) })
+	srv.App().Get("/x", func(c fiber.Ctx) error { return fiberx.Fail(c, errors.New("db down")) })
 	res, err := srv.App().Test(httptest.NewRequest("GET", "/x", nil))
 	if err != nil {
 		t.Fatal(err)

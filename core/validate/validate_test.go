@@ -2,6 +2,7 @@ package validate
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/naufalatha/nauron/core/response"
@@ -34,6 +35,11 @@ func TestStruct(t *testing.T) {
 		}
 	}
 	var e *response.Error
+	if !errors.As(Struct(&req{Name: "abcd"}), &e) || !slices.Equal(e.Fields, []response.FieldError{
+		{Field: "email", Rule: "required"}, {Field: "name", Rule: "max", Param: "3"},
+	}) {
+		t.Errorf("fields = %+v", e)
+	}
 	if err := Struct(42); err == nil || errors.As(err, &e) {
 		t.Errorf("non-struct: got %v, want a plain error", err)
 	}

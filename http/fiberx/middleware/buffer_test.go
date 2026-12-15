@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -19,8 +19,8 @@ func TestSpanAttrsSurviveBufferReuse(t *testing.T) {
 	t.Cleanup(func() { otel.SetTracerProvider(noop.NewTracerProvider()) })
 
 	srv := newServer(io.Discard)
-	srv.Handle(fiber.MethodGet, "/items/:id", func(c *fiber.Ctx) error { return c.SendString("ok") })
-	srv.Handle(fiber.MethodPost, "/other/:id", func(c *fiber.Ctx) error { return c.SendString("ok") })
+	srv.Handle(fiber.MethodGet, "/items/:id", func(c fiber.Ctx) error { return c.SendString("ok") })
+	srv.Handle(fiber.MethodPost, "/other/:id", func(c fiber.Ctx) error { return c.SendString("ok") })
 	paths := []string{"/items/aaaaaaaaaaaaaaaa", "/other/bbbbbbbbbbbbbbbb", "/items/cccccccccccccccc"}
 	for i, p := range paths {
 		method := "GET"

@@ -3,6 +3,7 @@ package httpx_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/naufalatha/nauron/core/health"
 	"github.com/naufalatha/nauron/http/httpx"
 )
 
@@ -108,5 +110,22 @@ func TestFlushAndHijackPassThrough(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
 	if !w.Flushed || w.Code != 200 || !w.hijacked {
 		t.Fatalf("flushed=%v code=%d hijacked=%v", w.Flushed, w.Code, w.hijacked)
+	}
+}
+
+func TestReadiness(t *testing.T) {
+	life, stop := context.WithCancel(context.Background())
+	var logs bytes.Buffer
+	probe := health.New(life, map[string]health.Check{"db": func(context.Context) error { return nil }})
+	h := httpx.Middleware(slog.New(slog.NewJSONHandler(&logs, nil)), httpx.WithReadiness(probe))(http.NotFoundHandler())
+	if w := serve(h, "GET", "/ready"); w.Code != 200 || !strings.Contains(w.Body.String(), `"db":"ok"`) {
+		t.Fatalf("ready: %d %s", w.Code, w.Body)
+	}
+	stop()
+	if w := serve(h, "GET", "/ready"); w.Code != 503 {
+		t.Fatalf("after shutdown: %d %s", w.Code, w.Body)
+	}
+	if logs.Len() != 0 {
+		t.Fatalf("probes must not be access-logged: %s", logs.String())
 	}
 }

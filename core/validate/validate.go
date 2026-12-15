@@ -27,8 +27,9 @@ var v = func() *validator.Validate {
 	return v
 }()
 
-// Struct checks s's `validate` tags. The 400 message lists the failed rules, e.g.
-// "email: email; name: max=100". A non-struct s is a programming error, returned as is (-> 500).
+// Struct checks s's `validate` tags. The 400 lists the failed rules twice: in the message for
+// people ("email: email; name: max=100") and in Fields for clients to map onto their form.
+// A non-struct s is a programming error, returned as is (-> 500).
 func Struct(s any) error {
 	err := v.Struct(s)
 	var ve validator.ValidationErrors
@@ -36,11 +37,15 @@ func Struct(s any) error {
 		return err
 	}
 	msgs := make([]string, len(ve))
+	fields := make([]response.FieldError, len(ve))
 	for i, fe := range ve {
+		fields[i] = response.FieldError{Field: fe.Field(), Rule: fe.Tag(), Param: fe.Param()}
 		msgs[i] = fe.Field() + ": " + fe.Tag()
 		if fe.Param() != "" {
 			msgs[i] += "=" + fe.Param()
 		}
 	}
-	return response.BadRequest(strings.Join(msgs, "; "))
+	e := response.BadRequest(strings.Join(msgs, "; "))
+	e.Fields = fields
+	return e
 }

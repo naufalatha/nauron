@@ -1,4 +1,4 @@
-// Package httpcore is the logic every nauron HTTP adapter (fiberx, httpx, ginx) shares, so
+// Package httpcore is the logic every nauron HTTP adapter (fiberx, httpx) shares, so
 // they log, trace and answer the same way. Not public API, but adapters of an older version
 // can be built against a newer core (Go picks the highest core version required), so changes
 // here are additive only: never change or remove an exported identifier or its behaviour.
@@ -22,13 +22,18 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/naufalatha/nauron/core/health"
 	"github.com/naufalatha/nauron/core/requestctx"
 	"github.com/naufalatha/nauron/core/response"
 	"github.com/naufalatha/nauron/core/validate"
 )
 
 // HealthPath is served by every adapter and neither traced nor access-logged.
-const HealthPath = "/health"
+const HealthPath = health.LivePath
+
+// IsProbe reports whether path is a liveness or readiness probe, which adapters neither
+// trace nor access-log: probes would flood the trace backend and the logs.
+func IsProbe(path string) bool { return path == health.LivePath || path == health.ReadyPath }
 
 // TracerName is the instrumentation scope of the HTTP server spans.
 const TracerName = "github.com/naufalatha/nauron"
@@ -103,7 +108,7 @@ func OKBody(data any, meta *response.Meta, requestID string) response.Body {
 
 // ErrorBody is the failure envelope.
 func ErrorBody(e *response.Error, requestID string) response.Body {
-	return response.Body{Code: e.Code, Message: e.Message, RequestID: requestID}
+	return response.Body{Code: e.Code, Message: e.Message, RequestID: requestID, Errors: e.Fields}
 }
 
 // NotFound is the answer for an unknown route (same text as Fiber's).

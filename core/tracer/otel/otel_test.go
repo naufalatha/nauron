@@ -9,14 +9,12 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace/noop"
-
-	"github.com/naufalatha/nauron/core/tracer"
 )
 
 func TestNewTracerDisabled(t *testing.T) {
 	t.Cleanup(func() { otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator()) })
 	before := otel.GetTracerProvider()
-	tr, shutdown, err := NewTracer(context.Background(), tracer.WithServiceName("svc"))
+	tr, shutdown, err := NewTracer(context.Background(), WithServiceName("svc"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +45,7 @@ func TestNewTracerEnabled(t *testing.T) {
 	})
 	// the exporter dials lazily, so no collector is needed until spans are flushed
 	tr, shutdown, err := NewTracer(context.Background(),
-		tracer.WithServiceName("svc"), tracer.WithEndpoint("127.0.0.1:1"), tracer.WithInsecure(true))
+		WithServiceName("svc"), WithEndpoint("127.0.0.1:1"), WithInsecure(true))
 	if err != nil {
 		t.Fatal(err)
 	}
