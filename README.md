@@ -2,6 +2,9 @@
 
 **English** | [Bahasa Indonesia](README.id.md)
 
+[![CI](https://github.com/naufalatha/nauron/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/naufalatha/nauron/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/naufalatha/nauron.svg)](https://pkg.go.dev/github.com/naufalatha/nauron)
+
 A Go toolkit for backend microservices. It gives every service the same foundation: HTTP setup, one JSON response format, logging, tracing, config, and ready clients for Postgres, Redis, Elasticsearch and RabbitMQ.
 
 nauron is a toolkit, not a framework. Use only the modules you need and keep your own project layout.
@@ -225,6 +228,8 @@ log.InfoContext(ctx, "user created", "id", u.ID)
 ```
 
 Use the `*Context` methods (`InfoContext`, `ErrorContext`, …) so each line carries the request and trace IDs.
+
+**Grafana Loki:** logs go to stdout, so nothing changes in your service. Let an agent such as Grafana Alloy collect the container logs. Use only `service` and `level` as Loki labels, and find one request with a query: `{service="user-service"} | json | request_id="..."`.
 
 ### Tracing (`tracer/otel`, `httpclient`)
 
