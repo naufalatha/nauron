@@ -2,6 +2,9 @@
 
 [English](README.md) | **Bahasa Indonesia**
 
+[![CI](https://github.com/naufalatha/nauron/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/naufalatha/nauron/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/naufalatha/nauron.svg)](https://pkg.go.dev/github.com/naufalatha/nauron)
+
 Toolkit Go untuk microservice backend. nauron memberi setiap service fondasi yang sama: setup HTTP, satu format respons JSON, logging, tracing, config, serta client siap pakai untuk Postgres, Redis, Elasticsearch dan RabbitMQ.
 
 nauron adalah toolkit, bukan framework. Pakai hanya modul yang kamu butuhkan, dan struktur project tetap milikmu.
@@ -225,6 +228,8 @@ log.InfoContext(ctx, "user created", "id", u.ID)
 ```
 
 Pakai method `*Context` (`InfoContext`, `ErrorContext`, …) supaya setiap baris log membawa request ID dan trace ID.
+
+**Grafana Loki:** log ditulis ke stdout, jadi service tidak perlu diubah. Biarkan agent seperti Grafana Alloy mengumpulkan log container. Pakai hanya `service` dan `level` sebagai label Loki, dan cari satu request lewat query: `{service="user-service"} | json | request_id="..."`.
 
 ### Tracing (`tracer/otel`, `httpclient`)
 
